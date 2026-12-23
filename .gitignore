@@ -33,3 +33,6 @@
 
 # ignore build directories
 build
+
+# ignore caches of language servers (e.g., clangd)
+.cache

@@ -15,215 +15,157 @@
  */
 
 // the corresponding header
-#include "skip_list/component/node.hpp"
+#include "dbgroup/index/skip_list/component/node.hpp"
 
-// external sources
-#include "gtest/gtest.h"
+// C++ standard libraries
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
 
-// our fixture files
-#include "external/index-fixtures/common.hpp"
+// external libraries
+#include <gtest/gtest.h>
+
+// our libraries
+#include <dbgroup/index/utility.hpp>
+
+// local sources
+#include "dbgroup/index/skip_list/component/common.hpp"
 
 namespace dbgroup::index::skip_list::component::test
 {
-/*######################################################################################
- * Global constants
- *####################################################################################*/
+/*############################################################################*
+ * Global constants and types
+ *############################################################################*/
 
-constexpr size_t kKeyNumForTest = 10;
+using Node_t = Node<uint64_t, std::less<>>;
 
-/*######################################################################################
+constexpr size_t kLevel = 4;
+
+/*############################################################################*
  * Fixture classes
- *####################################################################################*/
+ *############################################################################*/
 
-template <class KeyType, class PayloadType>
-struct KeyPayload {
-  using Key = KeyType;
-  using Payload = PayloadType;
-};
-
-template <class KeyPayload>
-class NodeFixture : public testing::Test
+class NodeFixture : public ::testing::Test
 {
  protected:
-  /*####################################################################################
-   * Type aliases
-   *##################################################################################*/
-
-  using Key = typename KeyPayload::Key::Data;
-  using Payload = typename KeyPayload::Payload::Data;
-  using KeyComp = typename KeyPayload::Key::Comp;
-  using PayComp = typename KeyPayload::Payload::Comp;
-  using Node_t = Node<Key, Payload, KeyComp>;
-
-  /*####################################################################################
-   * Constants
-   *##################################################################################*/
-
-  static constexpr size_t kLevel = 10;
-  static constexpr auto kDelBit = Node_t::kDelBit;
-
-  /*####################################################################################
+  /*##########################################################################*
    * Setup/Teardown
-   *##################################################################################*/
+   *##########################################################################*/
 
   void
   SetUp() override
   {
-    keys_ = ::dbgroup::index::test::PrepareTestData<Key>(kKeyNumForTest);
-    payloads_ = ::dbgroup::index::test::PrepareTestData<Payload>(kKeyNumForTest);
-
-    // prepare initial data
-    const auto &key = keys_.at(0);
-    const auto &payload = payloads_.at(0);
-    const auto key_len = ::dbgroup::index::test::GetLength(key);
-    const auto pay_len = ::dbgroup::index::test::GetLength(payload);
-
-    // prepare a node
-    node_ = ::dbgroup::memory::Allocate<Node_t>(sizeof(Node_t) + kLevel * kWordSize);
-    new (node_) Node_t{kLevel, key, key_len, payload, pay_len};
+    head_ = Node_t::CreateHead(kLevel);
+    for (size_t i = 0; i < kNodeNum; ++i) {
+      nodes_[i] = Node_t::Create(kLevel, GetKey(i), sizeof(uint64_t));
+    }
+    for (size_t pos = 0; pos < kLevel; ++pos) {
+      head_->StoreNext(pos, nodes_[0]);
+      for (size_t i = 1; i < kNodeNum; ++i) {
+        nodes_[i - 1]->StoreNext(pos, nodes_[i]);
+      }
+    }
   }
 
   void
   TearDown() override
   {
-    ::dbgroup::memory::Release<Node_t>(node_);
-
-    ::dbgroup::index::test::ReleaseTestData(keys_);
-    ::dbgroup::index::test::ReleaseTestData(payloads_);
-  }
-
-  /*####################################################################################
-   * Utility functions
-   *##################################################################################*/
-
-  void
-  ConstructorTest()
-  {
-    EXPECT_EQ(node_->GetLevel(), kLevel);
-    EXPECT_FALSE(node_->IsDeleted());
-
-    // check a key
-    EXPECT_TRUE(node_->LT(keys_.at(1)));
-    EXPECT_FALSE(node_->GT(keys_.at(1)));
-
-    // check a payload
-    Payload payload{};
-    EXPECT_TRUE(node_->Read(payload));
-    EXPECT_TRUE(IsEqual<PayComp>(payloads_.at(0), payload));
-  }
-
-  void
-  StoreNextTest()
-  {
-    for (size_t i = 0; i < kLevel; ++i) {
-      node_->StoreNext(i, node_);
-      EXPECT_EQ(node_, node_->GetNext(i));
+    Node_t::Release(head_);
+    for (const auto* node : nodes_) {
+      Node_t::Release(node);
     }
   }
 
-  void
-  CASNextTest()
+  static constexpr auto
+  GetKey(              //
+      const size_t i)  //
+      -> uint64_t
   {
-    for (size_t i = 0; i < kLevel; ++i) {
-      node_->StoreNext(i, nullptr);
-      EXPECT_FALSE(node_->CASNext(i, node_, node_));
-      EXPECT_TRUE(node_->CASNext(i, nullptr, node_));
-      EXPECT_EQ(node_, node_->GetNext(i));
-    }
+    return 10 * (i + 1);
   }
 
-  void
-  DeleteNextTest()
-  {
-    for (size_t i = 0; i < kLevel; ++i) {
-      node_->StoreNext(i, node_);
-      EXPECT_EQ(node_, node_->DeleteNext(i));
-      EXPECT_EQ(node_, node_->GetNext(i));
-    }
-  }
+  /*##########################################################################*
+   * Internal constants
+   *##########################################################################*/
 
-  void
-  UpdateTest()
-  {
-    Payload tmp_pay{};
-    const auto &payload = payloads_.at(1);
-    const auto pay_len = ::dbgroup::index::test::GetLength(payload);
+  static constexpr size_t kNodeNum = 3;
 
-    const auto old_v = node_->Update(payload, pay_len);
-    ASSERT_EQ(0UL, old_v & kDelBit);
-    EXPECT_FALSE(node_->IsDeleted());
-    EXPECT_TRUE(node_->Read(tmp_pay));
-    EXPECT_TRUE(IsEqual<PayComp>(payload, tmp_pay));
-
-    if constexpr (!CanCAS<Payload>()) {
-      using PayWOPtr = std::remove_pointer_t<Payload>;
-      ::dbgroup::memory::Release<PayWOPtr>(reinterpret_cast<PayWOPtr *>(old_v));
-    }
-  }
-
-  void
-  DeleteTest()
-  {
-    Payload tmp_pay;
-    const auto &payload = payloads_.at(1);
-    const auto pay_len = ::dbgroup::index::test::GetLength(payload);
-
-    EXPECT_TRUE(node_->Delete());
-    EXPECT_TRUE(node_->IsDeleted());
-    EXPECT_FALSE(node_->Read(tmp_pay));
-    const auto old_v = node_->Update(payload, pay_len);
-    EXPECT_EQ(kDelBit, old_v & kDelBit);
-  }
-
-  /*####################################################################################
+  /*##########################################################################*
    * Internal member variables
-   *##################################################################################*/
+   *##########################################################################*/
 
-  std::vector<Key> keys_{};
+  Node_t* head_{};
 
-  std::vector<Payload> payloads_{};
-
-  Node_t *node_{nullptr};
+  std::array<Node_t*, kNodeNum> nodes_{};
 };
 
-/*######################################################################################
- * Preparation for typed testing
- *####################################################################################*/
+/*############################################################################*
+ * Unit test definitions
+ *############################################################################*/
 
-using UInt8 = ::dbgroup::index::test::UInt8;
-using UInt4 = ::dbgroup::index::test::UInt4;
-using Int8 = ::dbgroup::index::test::Int8;
-using Var = ::dbgroup::index::test::Var;
-using Ptr = ::dbgroup::index::test::Ptr;
-using Original = ::dbgroup::index::test::Original;
+TEST_F(NodeFixture, CreatedNodesHaveKeysWithoutLinks)
+{
+  auto* const node = Node_t::Create(kLevel, 1, sizeof(uint64_t));
+  EXPECT_EQ(node->GetLevel(), kLevel);
+  EXPECT_EQ(node->GetKey(), 1);
+  EXPECT_EQ(node->GetKeyLength(), sizeof(uint64_t));
+  EXPECT_FALSE(node->LT(1));
+  EXPECT_TRUE(node->LT(2));
+  EXPECT_FALSE(node->GT(1));
+  EXPECT_TRUE(node->GT(0));
+  for (size_t pos = 0; pos < kLevel; ++pos) {
+    EXPECT_EQ(node->LoadLink(pos), 0);
+  }
+  Node_t::Release(node);
+}
 
-using KeyPayloadPairs = ::testing::Types<  //
-    KeyPayload<Int8, Int8>,                // 8byte keys/payloads
-    KeyPayload<UInt4, Int8>,               // small keys
-    KeyPayload<Int8, UInt4>,               // small payloads
-    KeyPayload<UInt4, UInt4>,              // small keys/payloads
-    KeyPayload<Var, Int8>,                 // variable length keys
-    KeyPayload<Int8, Var>,                 // variable length payloads
-    KeyPayload<Var, Var>,                  // variable length keys/payloads
-    KeyPayload<Ptr, Ptr>,                  // pointer keys/payloads
-    KeyPayload<Original, Original>         // original class keys/payloads
-    >;
-TYPED_TEST_SUITE(NodeFixture, KeyPayloadPairs);
+TEST_F(NodeFixture, CASNextFailsWithUnexpectedOrDeletedLinks)
+{
+  auto* const node = nodes_[0];
+  EXPECT_FALSE(node->CASNext(0, nodes_[2], nullptr));
+  EXPECT_TRUE(node->CASNext(0, nodes_[1], nodes_[2]));
+  EXPECT_EQ(node->GetNext(0), nodes_[2]);
 
-/*######################################################################################
- * Test definitions
- *####################################################################################*/
+  node->DeleteLinks();
+  EXPECT_FALSE(node->CASNext(0, nodes_[2], nodes_[1]));
+  EXPECT_EQ(node->GetNext(0), nodes_[2]);
+}
 
-TYPED_TEST(NodeFixture, ConstructorSetInitialValues) { TestFixture::ConstructorTest(); }
+TEST_F(NodeFixture, CASRecordFailsWithDeletedRecords)
+{
+  auto* const node = nodes_[0];
+  node->StoreRecord(1);
+  uint64_t expected = 1;
+  EXPECT_TRUE(node->CASRecord(expected, 2));
+  EXPECT_TRUE(node->CASRecord(expected = 2, uint64_t{2} | kDelBit));
+  EXPECT_FALSE(node->CASRecord(expected = 2, 3));
+  EXPECT_EQ(expected, uint64_t{2} | kDelBit);
+}
 
-TYPED_TEST(NodeFixture, StoreNextSetNewNextNodes) { TestFixture::StoreNextTest(); }
+TEST_F(NodeFixture, OnlyLastOwnerRetiresNodes)
+{
+  auto* const node = nodes_[0];
+  node->AddOwner();
+  EXPECT_FALSE(node->RemoveOwner());
+  EXPECT_TRUE(node->RemoveOwner());
+}
 
-TYPED_TEST(NodeFixture, CASNextSetNewNextNodes) { TestFixture::CASNextTest(); }
+TEST_F(NodeFixture, SearchReturnsFirstNodesInRange)
+{
+  EXPECT_EQ(head_->Search<kClosed>(0), nodes_[0]);
+  EXPECT_EQ(head_->Search<kClosed>(GetKey(0)), nodes_[0]);
+  EXPECT_EQ(head_->Search<kOpen>(GetKey(0)), nodes_[1]);
+  EXPECT_EQ(head_->Search<kClosed>(GetKey(0) + 1), nodes_[1]);
+  EXPECT_EQ(head_->Search<kOpen>(GetKey(2)), nullptr);
+}
 
-TYPED_TEST(NodeFixture, DeleteNextDeleteNextLinks) { TestFixture::DeleteNextTest(); }
-
-TYPED_TEST(NodeFixture, UpdatePayloadValue) { TestFixture::UpdateTest(); }
-
-TYPED_TEST(NodeFixture, DeletePayloadValue) { TestFixture::DeleteTest(); }
+TEST_F(NodeFixture, SearchSkipsDeletedNodes)
+{
+  nodes_[0]->DeleteLinks();
+  EXPECT_EQ(head_->Search<kClosed>(0), nodes_[1]);
+  EXPECT_EQ(head_->Search<kClosed>(GetKey(0)), nodes_[1]);
+  EXPECT_EQ(head_->Search<kOpen>(GetKey(1)), nodes_[2]);
+}
 
 }  // namespace dbgroup::index::skip_list::component::test

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION "3.8")
+cmake_minimum_required(VERSION "3.11")
 
 # decline in-source build
 if("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_BINARY_DIR}")
@@ -14,56 +14,78 @@ project(
 )
 
 if(NOT TARGET dbgroup::${PROJECT_NAME})
-  #------------------------------------------------------------------------------------#
-  # Build parameters
-  #------------------------------------------------------------------------------------#
-
-  set(SKIP_LIST_MAX_VARIABLE_DATA_SIZE "32" CACHE STRING "The expected maximum size of a variable-length data.")
-
-  #------------------------------------------------------------------------------------#
-  # Configurations
-  #------------------------------------------------------------------------------------#
-
-  include(CheckIncludeFileCXX)
+  # enable features
   include(FetchContent)
 
-  # check SSE support for spinlock hints
-  CHECK_INCLUDE_FILE_CXX("xmmintrin.h" SKIP_LIST_HAS_SPINLOCK_HINT)
+  #----------------------------------------------------------------------------#
+  # Build parameters
+  #----------------------------------------------------------------------------#
 
+  set(
+    SKIP_LIST_MAX_VARLEN_KEY_SIZE
+    "256" CACHE STRING
+    "The expected maximum size of a variable-length key."
+  )
+
+  set(
+    SKIP_LIST_MAX_VARLEN_PAYLOAD_SIZE
+    "256" CACHE STRING
+    "The expected maximum size of a variable-length payload."
+  )
+
+  #----------------------------------------------------------------------------#
+  # Configurations
+  #----------------------------------------------------------------------------#
+
+  # use multi-threads
+  find_package(Threads)
+
+  # use our C++ utilities
+  FetchContent_Declare(
+    cpp-utility
+    GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/cpp-utility"
+    GIT_TAG "daf40ee820032ab2ee459e6f73a09767e737712e" # v0.24.0
+  )
+  FetchContent_MakeAvailable(cpp-utility)
+
+  # use our local GC
   FetchContent_Declare(
     memory-manager
-    GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/memory-manager.git"
-    GIT_TAG "ab1b30778a11f2d6720227cbf0b728426d625f62"
+    GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/memory-manager"
+    GIT_TAG "0ab87f98a92d3de106dd1ce3fcf5af83a4b65edc" # v0.9.0
   )
   FetchContent_MakeAvailable(memory-manager)
 
-  #------------------------------------------------------------------------------------#
+  #----------------------------------------------------------------------------#
   # Build targets
-  #------------------------------------------------------------------------------------#
+  #----------------------------------------------------------------------------#
 
   add_library(${PROJECT_NAME} INTERFACE)
   add_library(dbgroup::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
   target_compile_features(${PROJECT_NAME} INTERFACE
-    "cxx_std_17"
+    "cxx_std_20"
   )
   target_compile_definitions(${PROJECT_NAME} INTERFACE
-    SKIP_LIST_MAX_VARIABLE_DATA_SIZE=${SKIP_LIST_MAX_VARIABLE_DATA_SIZE}
-    $<$<BOOL:${SKIP_LIST_HAS_SPINLOCK_HINT}>:SKIP_LIST_HAS_SPINLOCK_HINT>
+    SKIP_LIST_MAX_VARLEN_KEY_SIZE=${SKIP_LIST_MAX_VARLEN_KEY_SIZE}
+    SKIP_LIST_MAX_VARLEN_PAYLOAD_SIZE=${SKIP_LIST_MAX_VARLEN_PAYLOAD_SIZE}
   )
   target_include_directories(${PROJECT_NAME} INTERFACE
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
   )
   target_link_libraries(${PROJECT_NAME} INTERFACE
+    dbgroup::cpp_utility
     dbgroup::memory_manager
   )
-endif()
 
-#--------------------------------------------------------------------------------------#
-# Build unit tests
-#--------------------------------------------------------------------------------------#
+  #----------------------------------------------------------------------------#
+  # Build unit tests if required
+  #----------------------------------------------------------------------------#
 
-option(SKIP_LIST_BUILD_TESTS "Build unit tests" OFF)
-if(${SKIP_LIST_BUILD_TESTS})
-  enable_testing()
-  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/test")
+  option(SKIP_LIST_BUILD_TESTS "Building unit tests for this library if ON." OFF)
+  if(${SKIP_LIST_BUILD_TESTS})
+    # enable CTest
+    enable_testing()
+    # include unit tests
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/test")
+  endif()
 endif()

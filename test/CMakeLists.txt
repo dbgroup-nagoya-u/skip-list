@@ -37,3 +37,7 @@ endfunction()
 # add unit tests to build targets
 ADD_DBGROUP_TEST("node_test")
 ADD_DBGROUP_TEST("skip_list_test")
+ADD_DBGROUP_TEST("single_thread_test")
+ADD_DBGROUP_TEST("single_thread_varlen_test")
+ADD_DBGROUP_TEST("multi_thread_test")
+ADD_DBGROUP_TEST("multi_thread_varlen_test")

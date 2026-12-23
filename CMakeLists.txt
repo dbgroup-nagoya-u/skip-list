@@ -19,7 +19,6 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   #------------------------------------------------------------------------------------#
 
   set(SKIP_LIST_MAX_VARIABLE_DATA_SIZE "32" CACHE STRING "The expected maximum size of a variable-length data.")
-  option(SKIP_LIST_USE_ON_PMEM "Build a class for on persistent memory." OFF)
 
   #------------------------------------------------------------------------------------#
   # Configurations
@@ -30,11 +29,6 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
 
   # check SSE support for spinlock hints
   CHECK_INCLUDE_FILE_CXX("xmmintrin.h" SKIP_LIST_HAS_SPINLOCK_HINT)
-
-  if(${SKIP_LIST_USE_ON_PMEM})
-    add_subdirectory("external/pmwcas")
-    set(MEMORY_MANAGER_USE_PERSISTENT_MEMORY "ON" CACHE STRING "" FORCE)
-  endif()
 
   FetchContent_Declare(
     memory-manager
@@ -55,14 +49,12 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   target_compile_definitions(${PROJECT_NAME} INTERFACE
     SKIP_LIST_MAX_VARIABLE_DATA_SIZE=${SKIP_LIST_MAX_VARIABLE_DATA_SIZE}
     $<$<BOOL:${SKIP_LIST_HAS_SPINLOCK_HINT}>:SKIP_LIST_HAS_SPINLOCK_HINT>
-    $<$<BOOL:${SKIP_LIST_USE_ON_PMEM}>:SKIP_LIST_USE_ON_PMEM>
   )
   target_include_directories(${PROJECT_NAME} INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
   )
   target_link_libraries(${PROJECT_NAME} INTERFACE
     dbgroup::memory_manager
-    $<$<BOOL:${SKIP_LIST_USE_ON_PMEM}>:dbgroup::pmwcas>
   )
 endif()
 

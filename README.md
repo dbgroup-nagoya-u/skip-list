@@ -1,126 +1,128 @@
 # Skip Lists
 
-[![Ubuntu-20.04](https://github.com/dbgroup-nagoya-u/skip-list/actions/workflows/unit_tests.yaml/badge.svg)](https://github.com/dbgroup-nagoya-u/skip-list/actions/workflows/unit_tests.yaml)
+[![Ubuntu 26.04](https://github.com/dbgroup-nagoya-u/skip-list/actions/workflows/ubuntu_26.yaml/badge.svg?branch=main)](https://github.com/dbgroup-nagoya-u/skip-list/actions/workflows/ubuntu_26.yaml) [![Ubuntu 24.04](https://github.com/dbgroup-nagoya-u/skip-list/actions/workflows/ubuntu_24.yaml/badge.svg?branch=main)](https://github.com/dbgroup-nagoya-u/skip-list/actions/workflows/ubuntu_24.yaml) [![Ubuntu 22.04](https://github.com/dbgroup-nagoya-u/skip-list/actions/workflows/ubuntu_22.yaml/badge.svg?branch=main)](https://github.com/dbgroup-nagoya-u/skip-list/actions/workflows/ubuntu_22.yaml) [![macOS](https://github.com/dbgroup-nagoya-u/skip-list/actions/workflows/mac.yaml/badge.svg?branch=main)](https://github.com/dbgroup-nagoya-u/skip-list/actions/workflows/mac.yaml)
+
+This repository contains an open source implementation of a lock-free skip list for research use.
+
+- [Build](#build)
+    - [Prerequisites](#prerequisites)
+    - [Build Options](#build-options)
+    - [Build and Run Unit Tests](#build-and-run-unit-tests)
+- [Usage](#usage)
+    - [Linking by CMake](#linking-by-cmake)
+    - [Construction](#construction)
+    - [Read/Write APIs](#readwrite-apis)
+    - [Inlining Payloads](#inlining-payloads)
+- [Acknowledgments](#acknowledgments)
 
 ## Build
-
-**Note**: This is a header only library. You can use it without pre-build.
 
 ### Prerequisites
 
 ```bash
-sudo apt update && sudo apt install -y build-essential cmake
+sudo apt update && sudo apt install -y \
+  build-essential \
+  cmake
 ```
 
 ### Build Options
 
-- `SKIP_LIST_USE_ON_PMEM`: Build a class for on persistent memory (default `OFF`).
-- `SKIP_LIST_MAX_VARIABLE_DATA_SIZE`: The expected maximum size of a variable-length data (default `32`).
+#### Tuning Parameters
+
+- `SKIP_LIST_MAX_VARLEN_KEY_SIZE`: The expected maximum size of a variable-length key (default `256`).
+- `SKIP_LIST_MAX_VARLEN_PAYLOAD_SIZE`: The expected maximum size of a variable-length payload (default `256`).
 
 #### Build Options for Unit Testing
 
+Please refer to [index-fixtures](https://github.com/dbgroup-nagoya-u/index-fixtures?tab=readme-ov-file#build-options) for more build options.
+
 - `SKIP_LIST_BUILD_TESTS`: Build unit tests for this library if `ON` (default `OFF`).
-- `DBGROUP_TEST_THREAD_NUM`: The maximum number of threads to test for concurrency (default `8`).
-- `DBGROUP_TEST_RANDOM_SEED`: A fixed seed value to reproduce the results of unit tests (default `0`).
-- `DBGROUP_TEST_EXEC_NUM`: The number of operations performed per thread (default `1E5`).
-- `DBGROUP_TEST_OVERRIDE_MIMALLOC`: Override entire memory allocation with mimalloc (default `OFF`).
-    - NOTE: we use `find_package(mimalloc 1.7 REQUIRED)` to link mimalloc.
-- `DBGROUP_TEST_TMP_PMEM_PATH`: The path to a persistent storage (default: `""`).
-    - If the path is not set, the corresponding tests will be skipped.
 
 ### Build and Run Unit Tests
 
 ```bash
-mkdir build && cd build
-cmake -DCMAKE_BUILD_TYPE=Release -DSKIP_LIST_BUILD_TESTS=ON ..
-make -j
-ctest -C Release
+cmake -S . -B build/release \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DSKIP_LIST_BUILD_TESTS=ON
+cmake --build build/release --parallel
+ctest --test-dir build/release
 ```
+
+Note that GoogleTest reports many tests as skipped because this library does not support backward scans. Most of them skip only the verification of backward scans performed at the end of each test, and the tests dedicated to backward scans (i.e., `ScanBackwardWith...`) are skipped entirely.
 
 ## Usage
 
 ### Linking by CMake
 
-1. Download this library any way you like (e.g., `git submodule`).
+Add this library to your build in `CMakeLists.txt`.
 
-    ```bash
-    cd <your_project_workspace>
-    mkdir external
-    git submodule add https://github.com/dbgroup-nagoya-u/skip-list.git external/skip-list
-    ```
+```cmake
+FetchContent_Declare(
+    skip-list
+    GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/skip-list.git"
+    GIT_TAG "<commit_tag_you_want_to_use>"
+)
+FetchContent_MakeAvailable(skip-list)
 
-1. Add this library to your build in `CMakeLists.txt`.
+add_executable(
+    <target_bin_name>
+    [<source> ...]
+)
+target_link_libraries(
+    <target_bin_name> PRIVATE
+    dbgroup::skip_list
+)
+```
 
-    ```cmake
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/external/skip-list")
+### Construction
 
-    add_executable(
-      <target_bin_name>
-      [<source> ...]
-    )
-    target_link_libraries(
-      <target_bin_name> PRIVATE
-      dbgroup::skip_list
-    )
-    ```
+Use `SkipList::Builder` to construct a skip list with non-default parameters. Parameters that are not set use their default values.
+
+```cpp
+using SkipList_t = ::dbgroup::index::skip_list::SkipList<uint64_t, uint64_t>;
+
+auto list = SkipList_t::Builder{}
+                .SetMaxLevel(20)
+                .SetProbability(0.5)
+                .SetGCInterval(10)
+                .SetGCThreadNum(1)
+                .Build();  // std::unique_ptr<SkipList_t>
+```
+
+`SkipListFixLen::Builder` provides the same setters, and its `Build` returns `std::unique_ptr<SkipListFixLen>`.
+
+- `SetMaxLevel`: The maximum height of nodes (default: `20`). This must be in [1, 64].
+- `SetProbability`: The probability to determine node heights (default: `1/e`). This must be in (0, 1).
+- `SetGCInterval`: The interval of garbage collection in milliseconds (default: `100`).
+- `SetGCThreadNum`: The number of worker threads for garbage collection (default: `1`).
+- `SetGC`: A garbage collector shared with other indexes. If it is set, the skip list shares it, and so the parameters of garbage collection are ignored.
+
+If any parameter is invalid, `Build` throws `std::invalid_argument`.
 
 ### Read/Write APIs
 
-We provide the same read/write APIs for our index implementations. See [here](https://github.com/dbgroup-nagoya-u/index-benchmark/wiki/Common-APIs-for-Index-Implementations) for common APIs and usage examples.
+We provide the same read/write APIs for the implemented indexes. See [here](https://github.com/dbgroup-nagoya-u/index-benchmark/wiki/Common-APIs-for-Index-Implementations) for common APIs and usage examples.
 
-### Using Inline Payloads
+This library does not provide `ScanBackward` because nodes in skip lists do not have links to their previous nodes.
 
-We dynamically allocate a region of memory for a payload and update/delete it using CAS instructions. However, if your payloads meet the following conditions, you can embed your payloads directly into skip list nodes as inline (note that we consider any pointers and `uint64_t` to be inline payloads by default):
+### Inlining Payloads
 
-1. the length of a class is `8` (i.e., `static_assert(sizeof(<payload_class>) == 8)`),
-2. the last bit is reserved for a delete flag and initialized with zeros, and
-3. a specialized `CanCAS` function is implemented in the `dbgroup::index::skip_list` namespace.
-
-The following snippet is an example implementation.
+By default, pointers and fixed-length payloads shorter than eight bytes are embedded into nodes, and the other payloads are allocated separately. Since the most significant bit of each word represents deleted records, specialize `::dbgroup::index::skip_list::IsInlinable` to embed other payloads (e.g., `uint64_t`) only if they never set the most significant bit.
 
 ```cpp
-/**
- * @brief An example class to represent inline payloads.
- *
- */
-struct MyClass {
-  /// an actual payload
-  uint64_t data : 63;
-
-  /// reserve at least one bit for a delete flag
-  uint64_t control_bits : 1;
-
-  // control bits must be initialzed by zeros
-  constexpr MyClass() : data{}, control_bits{0} {}
-
-  ~MyClass() = default;
-
-  // target class must be trivially copyable
-  constexpr MyClass(const MyClass &) = default;
-  constexpr MyClass &operator=(const MyClass &) = default;
-  constexpr MyClass(MyClass &&) = default;
-  constexpr MyClass &operator=(MyClass &&) = default;
-
-  // enable std::less to compare this class
-  constexpr bool
-  operator<(const MyClass &comp) const
-  {
-    return data < comp.data;
-  }
-};
-
 namespace dbgroup::index::skip_list
 {
-/**
- * @brief An example specialization to enable in-place updating.
- *
- */
 template <>
-constexpr bool
-CanCAS<MyClass>()
+constexpr auto
+IsInlinable<uint64_t>() noexcept  //
+    -> bool
 {
   return true;
 }
 
 }  // namespace dbgroup::index::skip_list
 ```
+
+## Acknowledgments
+
+We used Claude, a generative AI model developed by Anthropic, to assist with development tasks such as debugging.

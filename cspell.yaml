@@ -31,7 +31,10 @@ words:
   - ctest
   - dbgroup
   - endfunction
+  - getconf
   - linearization
+  - NPROCESSORS
+  - ONLN
   - STREQ
   - STREQUAL
   - succs

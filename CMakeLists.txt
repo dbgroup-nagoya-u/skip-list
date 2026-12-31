@@ -8,7 +8,7 @@ endif()
 # project information
 project(
   skip_list
-  VERSION "0.2.0"
+  VERSION "0.2.1"
   DESCRIPTION "An open-source skip list library."
   LANGUAGES "CXX"
 )
@@ -44,7 +44,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   FetchContent_Declare(
     cpp-utility
     GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/cpp-utility"
-    GIT_TAG "daf40ee820032ab2ee459e6f73a09767e737712e" # v0.24.0
+    GIT_TAG "7f799c1b3f01914b0d9415eda5adfcfc26119460" # v0.25.0
   )
   FetchContent_MakeAvailable(cpp-utility)
 
@@ -52,7 +52,7 @@ if(NOT TARGET dbgroup::${PROJECT_NAME})
   FetchContent_Declare(
     memory-manager
     GIT_REPOSITORY "https://github.com/dbgroup-nagoya-u/memory-manager"
-    GIT_TAG "0ab87f98a92d3de106dd1ce3fcf5af83a4b65edc" # v0.9.0
+    GIT_TAG "f57cc527833bc97f17abafd0637952a1591d5b45" # v0.9.1
   )
   FetchContent_MakeAvailable(memory-manager)
 
